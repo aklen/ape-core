@@ -70,4 +70,11 @@ public interface IReplicaAccessControlService
 
     /// <summary>Source paths to subscribe from one remote principal.</summary>
     IReadOnlyList<string> MountRequests(string localPrincipal, string remotePrincipal) => [];
+
+    /// <summary>
+    /// Scene key for <paramref name="owner"/>'s source path.
+    /// <c>self</c> and <c>local</c> keep the source path. The default has no mounts, so a remote owner does too.
+    /// </summary>
+    string? SceneKeyFor(string localPrincipal, string owner, string sourcePath) =>
+        ReplicaMount.Resolve([], localPrincipal, owner, sourcePath);
 }

@@ -740,6 +740,18 @@ public class ReplicaManager : IReplicaManager, ICoreService
         return _networkManager.LocalPeerId;
     }
 
+    public string? SceneKeyFor(string owner, string sourcePath)
+    {
+        if (_accessControl == null)
+            return ReplicaMount.Resolve([], LocalPrincipal(), owner, sourcePath);
+        return _accessControl.SceneKeyFor(LocalPrincipal(), owner, sourcePath);
+    }
+
+    private string LocalPrincipal() =>
+        string.IsNullOrEmpty(_networkManager.PrincipalId)
+            ? _networkManager.LocalPeerId
+            : _networkManager.PrincipalId;
+
     public void Retarget(string registeredId, string wireId)
     {
         if (string.IsNullOrEmpty(registeredId) || string.IsNullOrEmpty(wireId) || registeredId == wireId)
@@ -755,9 +767,7 @@ public class ReplicaManager : IReplicaManager, ICoreService
     {
         if (_accessControl == null)
             return;
-        var local = string.IsNullOrEmpty(_networkManager.PrincipalId)
-            ? _networkManager.LocalPeerId
-            : _networkManager.PrincipalId;
+        var local = LocalPrincipal();
         foreach (var path in _accessControl.MountRequests(local, _accessControl.PrincipalOf(connectionId)))
         {
             var packet = ReplicaPacketBuilder.BuildControlPacket(ReplicaPacketType.Subscribe, path);
@@ -770,10 +780,7 @@ public class ReplicaManager : IReplicaManager, ICoreService
     {
         if (_accessControl == null)
             return sourcePath;
-        var local = string.IsNullOrEmpty(_networkManager.PrincipalId)
-            ? _networkManager.LocalPeerId
-            : _networkManager.PrincipalId;
-        return _accessControl.Place(local, _accessControl.PrincipalOf(peerId), sourcePath);
+        return _accessControl.Place(LocalPrincipal(), _accessControl.PrincipalOf(peerId), sourcePath);
     }
 
     public void Subscribe(string pathPattern)

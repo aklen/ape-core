@@ -22,6 +22,12 @@ internal sealed class SceneReadFacade : ISceneRead
 
     public IEnumerable<INode> GetAllNodes() => _inner.GetAllNodes();
 
+    public string? SceneKeyFor(string owner, string sourcePath) =>
+        _inner.SceneKeyFor(owner, sourcePath);
+
+    public IEntity? EntityFor(string owner, string sourcePath) =>
+        _inner.EntityFor(owner, sourcePath);
+
     public IEntity? GetEntity(string name) => _inner.GetEntity(name);
 
     public T? GetEntity<T>(string name) where T : class, IEntity => _inner.GetEntity<T>(name);

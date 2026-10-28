@@ -50,6 +50,11 @@ internal sealed class PathResolveTestSceneStub : ISceneManager
     public IEntity CreateRegisteredEntity(string typeId, string name, string? ownerId = null) =>
         throw new NotSupportedException();
 
+    public string? SceneKeyFor(string owner, string sourcePath) =>
+        string.IsNullOrWhiteSpace(owner) || string.IsNullOrEmpty(sourcePath) ? null : sourcePath;
+
+    public IEntity? EntityFor(string owner, string sourcePath) => null;
+
     public IEntity? GetEntity(string name) => null;
 
     public T? GetEntity<T>(string name) where T : class, IEntity => null;

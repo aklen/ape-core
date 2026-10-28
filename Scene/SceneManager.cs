@@ -410,6 +410,17 @@ public class SceneManager : ISceneManager, ICoreService
     /// <summary>
     /// Get entity by name (returns interface, cast to concrete type)
     /// </summary>
+    public string? SceneKeyFor(string owner, string sourcePath) =>
+        _replicaManager.SceneKeyFor(owner, sourcePath);
+
+    public IEntity? EntityFor(string owner, string sourcePath)
+    {
+        var key = SceneKeyFor(owner, sourcePath);
+        if (string.IsNullOrEmpty(key))
+            return null;
+        return GetEntity(key);
+    }
+
     public IEntity? GetEntity(string name)
     {
         return _entities.TryGetValue(name, out var entity) ? entity : null;

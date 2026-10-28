@@ -237,6 +237,9 @@ public class ReplicaAccessControlService : IReplicaAccessControlService, ICoreSe
     public IReadOnlyList<string> MountRequests(string localPrincipal, string remotePrincipal) =>
         ReplicaMount.Requests(_mounts, localPrincipal, remotePrincipal);
 
+    public string? SceneKeyFor(string localPrincipal, string owner, string sourcePath) =>
+        ReplicaMount.Resolve(_mounts, localPrincipal, owner, sourcePath);
+
     public IReadOnlyList<string>? GetSubscribedPeers(string replicaPath)
     {
         if (_hasPublication && !Exports(replicaPath))

@@ -26,4 +26,11 @@ public interface IReplicaManager
     /// Does not send a delete. Used when a mount stored the scene object under another key.
     /// </summary>
     void Retarget(string registeredId, string wireId) { }
+
+    /// <summary>
+    /// Scene key for an owner's source path. <c>self</c> and <c>local</c> keep the source path.
+    /// The default has no mounts, so a remote owner keeps the source path too.
+    /// </summary>
+    string? SceneKeyFor(string owner, string sourcePath) =>
+        string.IsNullOrWhiteSpace(owner) || string.IsNullOrEmpty(sourcePath) ? null : sourcePath;
 }

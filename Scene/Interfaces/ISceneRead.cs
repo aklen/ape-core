@@ -16,6 +16,16 @@ public interface ISceneRead
 
     IEnumerable<INode> GetAllNodes();
 
+    /// <summary>
+    /// Scene key for an owner's source path.
+    /// <c>self</c> and <c>local</c> are the local principal and keep the source path.
+    /// A remote owner follows the subscription mount.
+    /// </summary>
+    string? SceneKeyFor(string owner, string sourcePath);
+
+    /// <summary>The entity stored at <see cref="SceneKeyFor"/>.</summary>
+    IEntity? EntityFor(string owner, string sourcePath);
+
     IEntity? GetEntity(string name);
 
     T? GetEntity<T>(string name) where T : class, IEntity;

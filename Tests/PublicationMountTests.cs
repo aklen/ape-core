@@ -53,5 +53,8 @@ public class PublicationMountTests
         Assert.Equal("/local/shared/PingNode", access.Place("local", "bbbb", "/PingNode"));
         Assert.Equal(["/PingNode"], access.MountRequests("local", "bbbb"));
         Assert.Empty(access.MountRequests("local", "local"));
+        Assert.Equal("/PingNode", access.SceneKeyFor("local", "self", "/PingNode"));
+        Assert.Equal("/local/shared/PingNode", access.SceneKeyFor("local", "bbbb", "/PingNode"));
+        Assert.Null(access.SceneKeyFor("local", "bbbb", "/secret"));
     }
 }

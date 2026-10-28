@@ -67,6 +67,29 @@ public static class ReplicaMount
         return paths;
     }
 
+    /// <summary>
+    /// Scene key for an owner's source path.
+    /// <c>self</c> and <c>local</c> are the local principal and keep the source path.
+    /// A remote owner uses the subscription mount. Null means this peer does not place that path.
+    /// </summary>
+    public static string? Resolve(
+        IReadOnlyList<Mount> mounts,
+        string localPrincipal,
+        string owner,
+        string sourcePath)
+    {
+        owner = owner.Trim();
+        if (owner.Length == 0 || string.IsNullOrEmpty(sourcePath))
+            return null;
+        var ownerName = owner.Trim('/');
+        var local = localPrincipal.Trim().Trim('/');
+        if (ownerName.Equals("self", StringComparison.OrdinalIgnoreCase)
+            || ownerName.Equals("local", StringComparison.OrdinalIgnoreCase)
+            || (local.Length > 0 && ownerName.Equals(local, StringComparison.OrdinalIgnoreCase)))
+            return sourcePath;
+        return Place(mounts, localPrincipal, owner, sourcePath);
+    }
+
     public static bool ValidDestination(string destination) =>
         destination == "/self" || destination.StartsWith("/self/", StringComparison.Ordinal);
 
