@@ -70,6 +70,17 @@ public interface INetworkManager
     {
     }
 
+    /// <summary>The port the listener actually bound. Zero when this instance is not listening.</summary>
+    int BoundPort => 0;
+
+    /// <summary>
+    /// Who may open an inbound session. Call this before <see cref="StartServer"/>.
+    /// An omitted list is not a call: every inbound socket stays welcome.
+    /// </summary>
+    void SetAdmit(AdmitPolicy policy)
+    {
+    }
+
     /// <summary>
     /// Stop the network manager and disconnect all peers.
     /// </summary>

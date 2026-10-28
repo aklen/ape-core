@@ -240,31 +240,61 @@ public static class ApeSystem
 
             var reconnect = NetworkEndpointConfig.Reconnect(networkSection);
             networkManager.SetReconnect(reconnect.Initial, reconnect.Max);
-            var peers = NetworkEndpointConfig.Peers(networkSection, port);
+            var accept = NetworkEndpointConfig.Accept(networkSection);
+            if (accept != null)
+            {
+                networkManager.SetAdmit(AdmitPolicy.From(accept));
+                logger.LogInfo($"Network accept rules: {accept.Count}");
+            }
+
+            var dials = NetworkEndpointConfig.Peers(networkSection).ToList();
+            var unresolved = NetworkEndpointConfig.UnresolvedHosts(networkSection);
+            var matches = NetworkEndpointConfig.Matches(networkSection);
+            var discoveryConnect = DiscoveryConnectEnabled(moduleTable, coreConfig);
 
             if (role == "client")
             {
-                if (peers.Count == 0)
+                if (!discoveryConnect)
                 {
-                    var host = networkSection?.GetString("host", "localhost") ?? "localhost";
-                    peers = [(host, port)];
+                    foreach (var host in unresolved)
+                        dials.Add((host, port));
                 }
 
-                networkManager.Connect(peers[0].Host, peers[0].Port, peerName, role);
-                for (var i = 1; i < peers.Count; i++)
-                    networkManager.Track(peers[i].Host, peers[i].Port);
-                logger.LogInfo($"Network client connecting to {string.Join(", ", peers.Select(peer => $"{peer.Host}:{peer.Port}"))}");
+                if (dials.Count == 0)
+                {
+                    var host = networkSection?.GetString("host", "localhost") ?? "localhost";
+                    dials.Add((host, port));
+                }
+
+                networkManager.Connect(dials[0].Host, dials[0].Port, peerName, role);
+                for (var i = 1; i < dials.Count; i++)
+                    networkManager.Track(dials[i].Host, dials[i].Port);
+                logger.LogInfo($"Network client connecting to {string.Join(", ", dials.Select(peer => $"{peer.Host}:{peer.Port}"))}");
             }
             else
             {
                 networkManager.StartServer(port, peerName, role);
-                logger.LogInfo($"Network server started on port {port}");
+                var bound = networkManager.BoundPort;
+                logger.LogInfo($"Network server started on port {(bound > 0 ? bound : port)}");
                 if (role == "peer")
                 {
-                    foreach (var peer in peers)
+                    if (!discoveryConnect)
+                    {
+                        var fallback = bound > 0 ? bound : port;
+                        foreach (var host in unresolved)
+                        {
+                            if (fallback is > 0 and <= 65535)
+                                dials.Add((host, fallback));
+                        }
+
+                        if (matches.Count > 0)
+                            logger.LogWarning("Network peer match needs discovery connect; those patterns are idle");
+                    }
+
+                    foreach (var peer in dials)
                         networkManager.Track(peer.Host, peer.Port);
-                    if (peers.Count > 0)
-                        logger.LogInfo($"Network peer dialing {string.Join(", ", peers.Select(peer => $"{peer.Host}:{peer.Port}"))}");
+                    if (dials.Count > 0)
+                        logger.LogInfo($"Network peer dialing {string.Join(", ", dials.Select(peer => $"{peer.Host}:{peer.Port}"))}");
                 }
             }
 
@@ -293,6 +323,14 @@ public static class ApeSystem
         _networkManager = networkManager;
         _enableNetwork = enableNetwork;
         _replicaManager = replicaManager;
+    }
+
+    private static bool DiscoveryConnectEnabled(IModuleTable moduleTable, IConfigNode? root)
+    {
+        var section = moduleTable.GetModuleSection(root, "Ape.Module.DiscoveryManager");
+        return section != null
+            && section.TryGetChildObject("connect", out var connect)
+            && connect.GetBool("enabled");
     }
 
     private static bool _enableNetwork;

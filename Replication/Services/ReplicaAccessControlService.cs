@@ -27,6 +27,9 @@ public class ReplicaAccessControlService : IReplicaAccessControlService, ICoreSe
     /// <summary>participantId -> peerId (for auth lookup; peerId used as participantId when no mapping)</summary>
     private readonly ConcurrentDictionary<string, string> _registeredPeers = new();
 
+    /// <summary>Connection slot to the durable principal bound by the handshake.</summary>
+    private readonly ConcurrentDictionary<string, string> _principals = new(StringComparer.Ordinal);
+
     private List<AuthRule> _authRules = new();
     private bool _hasSubscriptionConfig;
     private bool _hasAuthConfig;
@@ -94,7 +97,7 @@ public class ReplicaAccessControlService : IReplicaAccessControlService, ICoreSe
                     {
                         var participantNode = whitelistNode.GetObject(key);
                         var privs = participantNode.GetStringArray("privileges");
-                        whitelist[key] = new HashSet<string>(privs, StringComparer.OrdinalIgnoreCase);
+                        whitelist[key.Trim().ToLowerInvariant()] = new HashSet<string>(privs, StringComparer.OrdinalIgnoreCase);
                     }
                 }
 
@@ -119,7 +122,15 @@ public class ReplicaAccessControlService : IReplicaAccessControlService, ICoreSe
     {
         UnsubscribeAll(peerId);
         _registeredPeers.TryRemove(peerId, out _);
+        _principals.TryRemove(peerId, out _);
         _logger?.LogDebug($"[ReplicaAccessControl] Unregistered peer: {peerId}");
+    }
+
+    public void NotePrincipal(string connectionId, string principalId)
+    {
+        if (string.IsNullOrEmpty(connectionId) || string.IsNullOrWhiteSpace(principalId))
+            return;
+        _principals[connectionId] = principalId.Trim().ToLowerInvariant();
     }
 
     public bool TrySubscribe(string peerId, string pathPattern, out string? denyReason, string requiredPrivilege = "read")
@@ -175,15 +186,28 @@ public class ReplicaAccessControlService : IReplicaAccessControlService, ICoreSe
 
     public bool HasPrivilege(string peerId, string replicaPath, string privilege)
     {
+        var principal = Resolve(peerId);
         foreach (var rule in _authRules)
         {
             if (!PathMatches(replicaPath, rule.Path)) continue;
 
-            if (rule.Blacklist.Contains(peerId)) return false;
-            if (rule.Whitelist.TryGetValue(peerId, out var privs) && privs.Contains(privilege))
+            if (rule.Blacklist.Contains(principal) || rule.Blacklist.Contains(peerId))
+                return false;
+            if (Granted(rule.Whitelist, principal, privilege) || Granted(rule.Whitelist, peerId, privilege))
                 return true;
         }
         return !_hasAuthConfig;
+    }
+
+    private string Resolve(string peerId) =>
+        _principals.TryGetValue(peerId, out var principal) && principal.Length > 0 ? principal : peerId;
+
+    private static bool Granted(Dictionary<string, HashSet<string>> whitelist, string id, string privilege)
+    {
+        var key = id.Trim().ToLowerInvariant();
+        if (whitelist.TryGetValue(key, out var privs) && privs.Contains(privilege))
+            return true;
+        return whitelist.TryGetValue("*", out privs) && privs.Contains(privilege);
     }
 
     public IReadOnlyList<string>? GetSubscribedPeers(string replicaPath)
@@ -198,13 +222,15 @@ public class ReplicaAccessControlService : IReplicaAccessControlService, ICoreSe
                 if (PathMatches(replicaPath, pattern))
                     return new List<string>();
             }
-            return _peerToPatterns.Keys.ToList();
+            return _peerToPatterns.Keys.Where(peerId => HasPrivilege(peerId, replicaPath, "read")).ToList();
         }
 
         var result = new List<string>();
         foreach (var kvp in _peerToPatterns)
         {
             var peerId = kvp.Key;
+            if (!HasPrivilege(peerId, replicaPath, "read"))
+                continue;
             HashSet<string> patterns;
             lock (kvp.Value) patterns = new HashSet<string>(kvp.Value);
             foreach (var pattern in patterns)

@@ -1,3 +1,5 @@
+using Ape.Core.Network;
+
 namespace Ape.Core.Network.Transport;
 
 /// <summary>
@@ -54,6 +56,22 @@ public interface INetworkTransport : IDisposable
     /// Zero leaves the transport's own default. Call this before <see cref="StartServer"/> or <see cref="Connect"/>.
     /// </summary>
     void SetKeepAlive(TimeSpan interval)
+    {
+    }
+
+    /// <summary>The port the listener actually bound. Zero until <see cref="StartServer"/>.</summary>
+    int BoundPort => 0;
+
+    /// <summary>Inbound address gate. Call this before <see cref="StartServer"/>.</summary>
+    void SetAdmit(AdmitPolicy policy)
+    {
+    }
+
+    /// <summary>
+    /// Close one live socket and report it as disconnected.
+    /// A transport that has no such socket ignores the call.
+    /// </summary>
+    void ClosePeer(string peerId)
     {
     }
 

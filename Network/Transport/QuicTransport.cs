@@ -58,6 +58,7 @@ public class QuicTransport : INetworkTransport, IOutboundDial
     private int _nextPeerId = 1;
     private bool _isRunning;
     private string _localPeerId = string.Empty;  // Empty = not connected/started
+    private AdmitPolicy _admit = AdmitPolicy.AllowAll();
 
     public event Action<string>? OnPeerConnected;
     public event Action<string>? OnPeerDisconnected;
@@ -98,6 +99,34 @@ public class QuicTransport : INetworkTransport, IOutboundDial
     /// Type of the transport (e.g., "udp", "quic", "webrtc").
     /// </summary>
     public string TransportType => _transportType;
+
+    /// <summary>The port <see cref="StartServer"/> actually bound. Zero until then.</summary>
+    public int BoundPort { get; private set; }
+
+    public void SetAdmit(AdmitPolicy policy) => _admit = policy ?? AdmitPolicy.AllowAll();
+
+    public void ClosePeer(string peerId)
+    {
+        if (string.IsNullOrEmpty(peerId) || !_connections.TryRemove(peerId, out var connection))
+            return;
+
+        _logger.LogInfo($"[QuicTransport] closing peer {peerId}");
+        DisposePeerSendChannels(peerId);
+        OnPeerDisconnected?.Invoke(peerId);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await connection.CloseAsync(0);
+            }
+            catch (Exception ex) when (IsExpectedDisconnect(ex))
+            {
+            }
+            catch
+            {
+            }
+        });
+    }
 
     public QuicTransport(ILogger logger)
     {
@@ -172,7 +201,8 @@ public class QuicTransport : INetworkTransport, IOutboundDial
         };
 
         _listener = QuicListener.ListenAsync(listenerOptions).GetAwaiter().GetResult();
-        _logger.LogInfo($"[QuicTransport] Server started on port {port} (QUIC/TLS 1.3)");
+        BoundPort = _listener.LocalEndPoint is IPEndPoint endPoint ? endPoint.Port : port;
+        _logger.LogInfo($"[QuicTransport] Server started on port {BoundPort} (QUIC/TLS 1.3)");
         _logger.LogInfo($"[QuicTransport] Listener LocalEndPoint: {_listener.LocalEndPoint}");
         _logger.LogInfo($"[QuicTransport] 🆔 LocalPeerId = {_localPeerId}");
 
@@ -267,6 +297,13 @@ public class QuicTransport : INetworkTransport, IOutboundDial
             try
             {
                 var connection = await _listener.AcceptConnectionAsync(_cts.Token);
+                if (!_admit.AllowsSocket(connection.RemoteEndPoint))
+                {
+                    _logger.LogWarning($"[QuicTransport] rejected {connection.RemoteEndPoint}");
+                    _ = connection.CloseAsync(0);
+                    continue;
+                }
+
                 var peerId = Interlocked.Increment(ref _nextPeerId).ToString();
                 _connections[peerId] = connection;
 

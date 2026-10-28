@@ -40,6 +40,14 @@ public interface IReplicaAccessControlService
     void RegisterPeer(string peerId);
 
     /// <summary>
+    /// Remember which durable principal a connection slot authenticated as.
+    /// Privilege checks use that principal, the slot id, and a <c>*</c> whitelist entry.
+    /// </summary>
+    void NotePrincipal(string connectionId, string principalId)
+    {
+    }
+
+    /// <summary>
     /// Unregister peer and remove from all subscriptions.
     /// </summary>
     void UnregisterPeer(string peerId);

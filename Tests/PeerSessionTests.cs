@@ -116,11 +116,18 @@ public class PeerSessionTests
         second.SetString("host", "10.0.0.3");
         var blank = new ConfigNode();
         blank.SetString("host", " ");
-        section.SetObjectArray("peers", [first, second, blank]);
+        var matched = new ConfigNode();
+        matched.SetString("match", "10.8.0.*");
+        section.SetObjectArray("peers", [first, second, blank, matched]);
+        section.SetArray("accept", ["127.0.0.1", "principal:AbC"]);
 
-        var peers = NetworkEndpointConfig.Peers(section, 9050);
+        var peers = NetworkEndpointConfig.Peers(section);
 
-        Assert.Equal([("10.0.0.2", 19151), ("10.0.0.3", 9050)], peers);
+        Assert.Equal([("10.0.0.2", 19151)], peers);
+        Assert.Equal(["10.0.0.3"], NetworkEndpointConfig.UnresolvedHosts(section));
+        Assert.Equal(["10.8.0.*"], NetworkEndpointConfig.Matches(section));
+        Assert.Equal(["127.0.0.1", "principal:AbC"], NetworkEndpointConfig.Accept(section));
+        Assert.Null(NetworkEndpointConfig.Accept(new ConfigNode()));
         Assert.Equal((TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(8)), NetworkEndpointConfig.Reconnect(null));
 
         var reconnect = section.GetObject("reconnect");

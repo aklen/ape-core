@@ -66,11 +66,13 @@ public class ReplicaManager : IReplicaManager, ICoreService
         _networkManager.OnDataReceived -= OnNetworkData;
         _networkManager.OnPeerDisconnected -= OnPeerDisconnected;
         _networkManager.OnPeerConnected -= OnPeerConnected;
+        _networkManager.OnPeerIdentified -= OnPeerIdentified;
 
         // Now subscribe
         _networkManager.OnDataReceived += OnNetworkData;
         _networkManager.OnPeerDisconnected += OnPeerDisconnected;
         _networkManager.OnPeerConnected += OnPeerConnected;
+        _networkManager.OnPeerIdentified += OnPeerIdentified;
 
         _logger.LogDebug("[ReplicaManager] Event subscriptions complete");
     }
@@ -90,6 +92,7 @@ public class ReplicaManager : IReplicaManager, ICoreService
             _networkManager.OnDataReceived -= OnNetworkData;
             _networkManager.OnPeerDisconnected -= OnPeerDisconnected;
             _networkManager.OnPeerConnected -= OnPeerConnected;
+            _networkManager.OnPeerIdentified -= OnPeerIdentified;
         }
     }
 
@@ -100,6 +103,12 @@ public class ReplicaManager : IReplicaManager, ICoreService
     private readonly object _deleteGate = new();
     private readonly Dictionary<string, Dictionary<string, PendingDelete>> _pendingDeletes = new(StringComparer.Ordinal);
     private readonly ReplicaFieldOutbound _outbound = new();
+
+    private void OnPeerIdentified(PeerConnectionContext peer)
+    {
+        _accessControl?.NotePrincipal(peer.ConnectionId, peer.PrincipalId);
+        _accessControl?.ApplyImplicitSubscribe(peer.ConnectionId);
+    }
 
     private void OnPeerConnected(string peerId)
     {

@@ -42,6 +42,7 @@ public class NetworkManager : INetworkManager, IPrincipalSigner, ICoreService, I
     private TimeSpan _reconnectInitial = NetworkEndpointConfig.DefaultInitial;
     private TimeSpan _reconnectMax = NetworkEndpointConfig.DefaultMax;
     private bool _retryEnabled = true;
+    private AdmitPolicy _admit = AdmitPolicy.AllowAll();
 
     public event Action<string, byte[]>? OnDataReceived;
     public event Action<string>? OnPeerConnected;
@@ -59,6 +60,14 @@ public class NetworkManager : INetworkManager, IPrincipalSigner, ICoreService, I
     /// A checked handshake proves key presence. Signed lifecycle operations retain authorship; reducer rules grant authority.
     /// </summary>
     public string PrincipalId { get; }
+
+    public int BoundPort => _transport.BoundPort;
+
+    public void SetAdmit(AdmitPolicy policy)
+    {
+        _admit = policy ?? AdmitPolicy.AllowAll();
+        _transport.SetAdmit(_admit);
+    }
 
     bool IPrincipalSigner.HasPrincipalSigner => _signer is not null;
 
@@ -193,12 +202,17 @@ public class NetworkManager : INetworkManager, IPrincipalSigner, ICoreService, I
         };
         _transport.OnPeerDisconnected += connectionId =>
         {
+            string? principal = null;
             lock (_peersGate)
             {
+                if (_peers.TryGetValue(connectionId, out var peer))
+                    principal = peer.PrincipalId;
                 _peers.Remove(connectionId);
                 _handshakes.Remove(connectionId);
             }
 
+            if (principal != null)
+                Release(principal);
             OnPeerDisconnected?.Invoke(connectionId);
             NoteDisconnected(connectionId);
         };
@@ -335,7 +349,23 @@ public class NetworkManager : INetworkManager, IPrincipalSigner, ICoreService, I
             principal = Convert.ToHexString(state.RemoteFingerprint!).ToLowerInvariant();
         }
 
-        if (principal is not null && !Bind(connectionId, principal, authenticated: true))
+        if (principal is null)
+            return;
+
+        if (!AdmitInbound(connectionId, principal))
+        {
+            lock (_peersGate)
+            {
+                if (_handshakes.TryGetValue(connectionId, out var state))
+                    Fail(state);
+            }
+
+            _logger?.LogWarning($"[NetworkManager] rejected {principal}");
+            _transport.ClosePeer(connectionId);
+            return;
+        }
+
+        if (!Bind(connectionId, principal, authenticated: true))
         {
             lock (_peersGate)
             {
@@ -434,25 +464,129 @@ public class NetworkManager : INetworkManager, IPrincipalSigner, ICoreService, I
 
     private bool Bind(string connectionId, string principal, bool authenticated)
     {
-        PeerConnectionContext bound;
+        string? closeId = null;
+        string? holdId = null;
+        PeerConnectionContext bound = default;
+        var kept = false;
         lock (_peersGate)
         {
             if (_peers.ContainsKey(connectionId))
                 return false;
             if (_handshakes.TryGetValue(connectionId, out var handshake) && handshake.Failed)
                 return false;
+
+            string? existingId = null;
             foreach (var peer in _peers.Values)
             {
                 if (string.Equals(peer.PrincipalId, principal, StringComparison.Ordinal))
-                    return false;
+                {
+                    existingId = peer.ConnectionId;
+                    break;
+                }
             }
 
-            bound = new PeerConnectionContext(connectionId, principal, authenticated);
-            _peers[connectionId] = bound;
+            if (existingId != null)
+            {
+                var choice = SessionChoiceRules.Choose(
+                    IsOutbound(existingId),
+                    IsOutbound(connectionId),
+                    PrincipalId,
+                    principal);
+                if (choice == SessionChoice.KeepNew)
+                {
+                    _peers.Remove(existingId);
+                    closeId = existingId;
+                    if (IsOutbound(existingId))
+                        holdId = existingId;
+                }
+                else
+                {
+                    closeId = connectionId;
+                    if (IsOutbound(connectionId))
+                        holdId = connectionId;
+                }
+            }
+
+            if (closeId != connectionId)
+            {
+                bound = new PeerConnectionContext(connectionId, principal, authenticated);
+                _peers[connectionId] = bound;
+                kept = true;
+            }
         }
+
+        if (holdId != null)
+            Hold(holdId, principal);
+        if (closeId != null)
+        {
+            _logger?.LogInfo($"[NetworkManager] closing duplicate session {closeId} for {principal}");
+            _transport.ClosePeer(closeId);
+        }
+
+        if (!kept)
+            return false;
 
         OnPeerIdentified?.Invoke(bound);
         return true;
+    }
+
+    private bool AdmitInbound(string connectionId, string principal) =>
+        IsOutbound(connectionId) || _admit.AllowsPrincipal(principal);
+
+    private bool IsOutbound(string connectionId)
+    {
+        lock (_dialGate)
+        {
+            foreach (var target in _targets.Values)
+            {
+                if (string.Equals(target.ConnectionId, connectionId, StringComparison.Ordinal))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void Hold(string connectionId, string principal)
+    {
+        lock (_dialGate)
+        {
+            foreach (var target in _targets.Values)
+            {
+                if (!string.Equals(target.ConnectionId, connectionId, StringComparison.Ordinal))
+                    continue;
+
+                target.HeldFor = principal;
+                target.ConnectionId = null;
+                target.Dialing = false;
+                _logger?.LogInfo($"[NetworkManager] yielding {target.Host}:{target.Port} to {principal}");
+                return;
+            }
+        }
+    }
+
+    private void Release(string principal)
+    {
+        var freed = false;
+        lock (_dialGate)
+        {
+            foreach (var target in _targets.Values)
+            {
+                if (!string.Equals(target.HeldFor, principal, StringComparison.Ordinal))
+                    continue;
+
+                target.HeldFor = null;
+                target.ConnectionId = null;
+                target.Dialing = false;
+                target.Delay = _reconnectInitial;
+                target.NextAttempt = _time.GetUtcNow();
+                freed = true;
+                _logger?.LogInfo($"[NetworkManager] {principal} dropped; dialing {target.Host}:{target.Port} again");
+            }
+        }
+
+        if (freed)
+            Pump();
     }
 
     // ICoreService implementation
@@ -623,6 +757,7 @@ public class NetworkManager : INetworkManager, IPrincipalSigner, ICoreService, I
 
             target.Dialing = false;
             target.ConnectionId = connectionId;
+            target.HeldFor = null;
             target.Delay = _reconnectInitial;
         }
     }
@@ -639,6 +774,8 @@ public class NetworkManager : INetworkManager, IPrincipalSigner, ICoreService, I
 
             target.Dialing = false;
             target.ConnectionId = null;
+            if (target.HeldFor != null)
+                return;
             Schedule(target);
             _logger?.LogInfo($"[NetworkManager] Reconnecting to {target.Host}:{target.Port} in {Seconds(target.NextAttempt):0}s");
         }
@@ -688,7 +825,7 @@ public class NetworkManager : INetworkManager, IPrincipalSigner, ICoreService, I
         {
             foreach (var target in _targets.Values)
             {
-                if (target.Dialing || target.ConnectionId != null || target.NextAttempt > now)
+                if (target.HeldFor != null || target.Dialing || target.ConnectionId != null || target.NextAttempt > now)
                     continue;
 
                 target.Dialing = true;
@@ -719,6 +856,7 @@ public class NetworkManager : INetworkManager, IPrincipalSigner, ICoreService, I
         public required int Port { get; init; }
         public string? Principal { get; set; }
         public string? ConnectionId { get; set; }
+        public string? HeldFor { get; set; }
         public bool Dialing { get; set; }
         public DateTimeOffset NextAttempt { get; set; }
         public TimeSpan Delay { get; set; }
