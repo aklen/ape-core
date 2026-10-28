@@ -103,17 +103,20 @@ public class ReplicaManager : IReplicaManager, ICoreService
     private readonly object _deleteGate = new();
     private readonly Dictionary<string, Dictionary<string, PendingDelete>> _pendingDeletes = new(StringComparer.Ordinal);
     private readonly ReplicaFieldOutbound _outbound = new();
+    private readonly Dictionary<string, string> _placements = new(StringComparer.Ordinal);
 
     private void OnPeerIdentified(PeerConnectionContext peer)
     {
         _accessControl?.NotePrincipal(peer.ConnectionId, peer.PrincipalId);
         _accessControl?.ApplyImplicitSubscribe(peer.ConnectionId);
+        RequestMounts(peer.ConnectionId);
     }
 
     private void OnPeerConnected(string peerId)
     {
         _accessControl?.RegisterPeer(peerId);
         _accessControl?.ApplyImplicitSubscribe(peerId);
+        RequestMounts(peerId);
 
         // Prevent duplicate initial sync if OnPeerConnected fires multiple times
         // CRITICAL: Must add to HashSet AND call SendInitialSync inside the same lock!
@@ -451,6 +454,12 @@ public class ReplicaManager : IReplicaManager, ICoreService
                 return;
             }
 
+            if (AcceptedSceneKey(peerId, parsedReplicaId) == null)
+            {
+                _logger.LogDebug($"[ReplicaManager] Dropped {parsedReplicaId} from {peerId}: no matching subscription");
+                return;
+            }
+
             if (_replicas.TryGetValue(parsedReplicaId, out var replica))
             {
                 if (HandledByAether(replica))
@@ -488,6 +497,9 @@ public class ReplicaManager : IReplicaManager, ICoreService
             _logger.LogWarning($"Received invalid Update packet from peer {peerId}");
             return;
         }
+
+        if (AcceptedSceneKey(peerId, replicaId) == null)
+            return;
 
         if (!_replicas.TryGetValue(replicaId, out var replica))
         {
@@ -603,7 +615,10 @@ public class ReplicaManager : IReplicaManager, ICoreService
         if (packetType == ReplicaPacketType.Subscribe)
         {
             if (_accessControl.TrySubscribe(peerId, pathPattern, out var denyReason, "read"))
+            {
                 _logger.LogInfo($"[ReplicaManager] Peer {peerId} subscribed to {pathPattern}");
+                PushOwned(ReplicaPacketType.FullSync, peerId);
+            }
             else
                 _logger.LogWarning($"[ReplicaManager] Peer {peerId} subscribe denied: {denyReason}");
         }
@@ -625,6 +640,12 @@ public class ReplicaManager : IReplicaManager, ICoreService
         if (_replicas.TryRemove(replicaId, out var replica))
         {
             Forget(replicaId);
+            var sceneKey = replicaId;
+            lock (_placements)
+            {
+                if (_placements.Remove(replicaId, out var placed))
+                    sceneKey = placed;
+            }
             var replicaType = replica.GetType().Name;
             var ownerId = replica.OwnerId;
 
@@ -632,7 +653,7 @@ public class ReplicaManager : IReplicaManager, ICoreService
 
             var deleteEvent = new ReplicaDeletedEvent
             {
-                ReplicaId = replicaId,
+                ReplicaId = sceneKey,
                 ReplicaType = replicaType,
                 OwnerId = ownerId
             };
@@ -690,13 +711,21 @@ public class ReplicaManager : IReplicaManager, ICoreService
     {
         _logger.LogDebug($"Received {packetType} packet for replica '{replicaId}' of type '{typeName}' from peer {peerId}");
 
+        var sceneKey = AcceptedSceneKey(peerId, replicaId) ?? replicaId;
+        if (sceneKey != replicaId)
+        {
+            lock (_placements)
+                _placements[replicaId] = sceneKey;
+        }
+
         var replicaEvent = new ReplicaReceivedEvent
         {
             ReplicaId = replicaId,
             OwnerId = ownerId,
             TypeName = typeName,
             Payload = payload,
-            SenderId = peerId
+            SenderId = peerId,
+            SceneKey = sceneKey == replicaId ? "" : sceneKey
         };
 
         // Direct callback (immediate, no queue!)
@@ -709,6 +738,42 @@ public class ReplicaManager : IReplicaManager, ICoreService
     public string GetLocalPeerId()
     {
         return _networkManager.LocalPeerId;
+    }
+
+    public void Retarget(string registeredId, string wireId)
+    {
+        if (string.IsNullOrEmpty(registeredId) || string.IsNullOrEmpty(wireId) || registeredId == wireId)
+            return;
+        if (!_replicas.TryRemove(registeredId, out var replica))
+            return;
+        Forget(registeredId);
+        _replicas[wireId] = replica;
+        Remember(wireId);
+    }
+
+    private void RequestMounts(string connectionId)
+    {
+        if (_accessControl == null)
+            return;
+        var local = string.IsNullOrEmpty(_networkManager.PrincipalId)
+            ? _networkManager.LocalPeerId
+            : _networkManager.PrincipalId;
+        foreach (var path in _accessControl.MountRequests(local, _accessControl.PrincipalOf(connectionId)))
+        {
+            var packet = ReplicaPacketBuilder.BuildControlPacket(ReplicaPacketType.Subscribe, path);
+            _networkManager.Send(connectionId, packet, reliable: true);
+            _logger.LogDebug($"[ReplicaManager] Sent Subscribe for {path} to {connectionId}");
+        }
+    }
+
+    private string? AcceptedSceneKey(string peerId, string sourcePath)
+    {
+        if (_accessControl == null)
+            return sourcePath;
+        var local = string.IsNullOrEmpty(_networkManager.PrincipalId)
+            ? _networkManager.LocalPeerId
+            : _networkManager.PrincipalId;
+        return _accessControl.Place(local, _accessControl.PrincipalOf(peerId), sourcePath);
     }
 
     public void Subscribe(string pathPattern)

@@ -35,6 +35,9 @@ public class ReplicaAccessControlService : IReplicaAccessControlService, ICoreSe
     private bool _hasAuthConfig;
     private bool _subscriptionExcludeMode;
     private List<string> _subscriptionPaths = new();
+    private bool _hasPublication;
+    private List<string> _publicationPaths = new();
+    private readonly List<ReplicaMount.Mount> _mounts = new();
 
     /// <param name="modulesReplicaSection"><c>modules["Ape.Core.Replica"]</c> subtree, or null if omitted.</param>
     public ReplicaAccessControlService(IConfigNode? modulesReplicaSection = null)
@@ -80,6 +83,13 @@ public class ReplicaAccessControlService : IReplicaAccessControlService, ICoreSe
             if (_hasSubscriptionConfig)
                 _logger?.LogInfo($"[ReplicaAccessControl] Subscription config: {_subscriptionPaths.Count} path(s), mode={(_subscriptionExcludeMode ? "exclude" : "include")}");
         }
+
+        _hasPublication = cfg.TryGetChildObject("publication", out var publicationNode);
+        _publicationPaths = _hasPublication
+            ? publicationNode!.GetStringArray("paths")
+            : new List<string>();
+        _mounts.Clear();
+        _mounts.AddRange(LoadMounts(cfg));
 
         _authRules = new List<AuthRule>();
         if (cfg.TryGetChildObject("authentication", out var authNode) && authNode.HasKey("rules"))
@@ -139,6 +149,12 @@ public class ReplicaAccessControlService : IReplicaAccessControlService, ICoreSe
         if (!_registeredPeers.ContainsKey(peerId))
         {
             denyReason = "Peer not registered";
+            return false;
+        }
+
+        if (!Exports(pathPattern))
+        {
+            denyReason = $"Path is not published: {pathPattern}";
             return false;
         }
 
@@ -210,8 +226,22 @@ public class ReplicaAccessControlService : IReplicaAccessControlService, ICoreSe
         return whitelist.TryGetValue("*", out privs) && privs.Contains(privilege);
     }
 
+    public bool Exports(string path) =>
+        ReplicaMount.Exports(_hasPublication ? _publicationPaths : null, path);
+
+    public string PrincipalOf(string connectionId) => Resolve(connectionId);
+
+    public string? Place(string localPrincipal, string remotePrincipal, string sourcePath) =>
+        ReplicaMount.Place(_mounts, localPrincipal, remotePrincipal, sourcePath);
+
+    public IReadOnlyList<string> MountRequests(string localPrincipal, string remotePrincipal) =>
+        ReplicaMount.Requests(_mounts, localPrincipal, remotePrincipal);
+
     public IReadOnlyList<string>? GetSubscribedPeers(string replicaPath)
     {
+        if (_hasPublication && !Exports(replicaPath))
+            return new List<string>();
+
         if (!_hasSubscriptionConfig)
             return null;
 
@@ -277,6 +307,43 @@ public class ReplicaAccessControlService : IReplicaAccessControlService, ICoreSe
         }
 
         return pi >= pathParts.Length;
+    }
+
+    private static List<ReplicaMount.Mount> LoadMounts(IConfigNode cfg)
+    {
+        var mounts = new List<ReplicaMount.Mount>();
+        if (!cfg.TryGetChildObject("subscription", out var subscription) || !subscription.HasKey("mounts"))
+            return mounts;
+
+        var destinations = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var node in subscription.GetArray("mounts"))
+        {
+            var sourcePath = First(node, "sourcePath", "source-path");
+            if (sourcePath.Length == 0)
+                continue;
+            var destination = First(node, "destinationPath", "destination-path");
+            string? kept = null;
+            if (destination.Length > 0)
+            {
+                if (!ReplicaMount.ValidDestination(destination) || !destinations.Add(destination))
+                    continue;
+                kept = destination;
+            }
+            var peer = First(node, "sourcePeer", "source-peer");
+            mounts.Add(new ReplicaMount.Mount(peer.Length == 0 ? "*" : peer, sourcePath, kept));
+        }
+        return mounts;
+    }
+
+    private static string First(IConfigNode node, params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            var value = node.GetString(key).Trim();
+            if (value.Length > 0)
+                return value;
+        }
+        return "";
     }
 
     private sealed class AuthRule

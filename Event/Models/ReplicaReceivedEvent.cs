@@ -23,4 +23,10 @@ public class ReplicaReceivedEvent : IEvent
     public required byte[] Payload { get; init; }
 
     public required string SenderId { get; init; }
+
+    /// <summary>
+    /// Local scene key when a subscription mount moved the replica.
+    /// Empty means <see cref="ReplicaId"/> is the scene key.
+    /// </summary>
+    public string SceneKey { get; init; } = "";
 }

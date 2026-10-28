@@ -155,6 +155,21 @@ public class SceneManager : ISceneManager, ICoreService
             return;
         }
 
+        var sceneKey = string.IsNullOrEmpty(evt.SceneKey) ? evt.ReplicaId : evt.SceneKey;
+        if (_entities.TryGetValue(sceneKey, out var occupiedEntity))
+        {
+            var local = occupiedEntity is Replica occupied && occupied.IsLocal;
+            _logger.LogWarning(local
+                ? $"[SceneManager] '{sceneKey}' is locally owned — subscription will not overwrite it"
+                : $"[SceneManager] Remote entity '{sceneKey}' already exists — skip");
+            return;
+        }
+        if (_nodes.ContainsKey(sceneKey))
+        {
+            _logger.LogWarning($"[SceneManager] Remote node '{sceneKey}' already exists — skip");
+            return;
+        }
+
         _logger.LogDebug($"🔥 [SceneManager] OnReplicaReceived CALLED for '{evt.ReplicaId}' of type '{evt.TypeName}'");
         _logger.LogDebug($"[SceneManager] Received ReplicaReceivedEvent for '{evt.ReplicaId}' of type '{evt.TypeName}'");
 
@@ -178,13 +193,21 @@ public class SceneManager : ISceneManager, ICoreService
         switch (tempInstance)
         {
             case Entity entityRemote:
-                AttachRemoteEntity(entityRemote, evt.OwnerId, evt.SenderId);
+                AttachRemoteEntity(entityRemote, evt.OwnerId, evt.SenderId, sceneKey);
                 break;
             case Node tempNode:
             {
-                var node = CreateNode(tempNode.Id, ownerId: evt.OwnerId);
+                var mounted = !string.IsNullOrEmpty(evt.SceneKey) && evt.SceneKey != evt.ReplicaId;
+                var node = CreateNode(mounted ? sceneKey : tempNode.Id, ownerId: evt.OwnerId);
                 (node as Replica)?.Deserialize(evt.Payload);
                 node.IsLocal = false;
+                if (node.Id != sceneKey)
+                    _replicaManager.Retarget(sceneKey, node.Id);
+                if (sceneKey != evt.ReplicaId && node is Replica placedNode)
+                {
+                    placedNode.SetUniquePathInternal(sceneKey);
+                    _nodesByPath[sceneKey] = node;
+                }
                 _logger.LogDebug($"[SceneManager] Created remote Node '{node.Id}' from peer {evt.SenderId}");
                 break;
             }
@@ -197,7 +220,7 @@ public class SceneManager : ISceneManager, ICoreService
     /// <summary>
     /// Registers a network-deserialized entity once (no second Deserialize).
     /// </summary>
-    private void AttachRemoteEntity(Entity entity, string ownerId, string senderId)
+    private void AttachRemoteEntity(Entity entity, string ownerId, string senderId, string sceneKey)
     {
         SceneMutationScope.ThrowIfInactive();
         entity.IsLocal = false;
@@ -205,13 +228,15 @@ public class SceneManager : ISceneManager, ICoreService
         if (entity is Base b)
             b.SceneManager = this;
 
-        var key = entity.Id;
+        var key = string.IsNullOrEmpty(sceneKey) ? entity.Id : sceneKey;
         if (_entities.ContainsKey(key))
         {
             _logger.LogWarning($"[SceneManager] Remote entity '{key}' already exists — skip");
             return;
         }
 
+        if (key != entity.Id && entity is Replica replica)
+            replica.SetUniquePathInternal(key);
         _entities[key] = entity;
         _replicaManager.Register((IReplica)entity);
         _logger.LogDebug($"[SceneManager] Attached remote entity {entity.GetType().Name} '{key}' from peer {senderId}");

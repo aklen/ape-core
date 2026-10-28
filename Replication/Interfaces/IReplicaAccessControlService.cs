@@ -58,4 +58,16 @@ public interface IReplicaAccessControlService
     /// For exclude mode: peer is considered subscribed to all (no explicit patterns).
     /// </summary>
     void ApplyImplicitSubscribe(string peerId);
+
+    /// <summary>Durable principal for a connection slot, or the slot id when the handshake has not bound one.</summary>
+    string PrincipalOf(string connectionId) => connectionId;
+
+    /// <summary>
+    /// Scene key for a replica from <paramref name="remotePrincipal"/>.
+    /// Null drops it. The default keeps the source path.
+    /// </summary>
+    string? Place(string localPrincipal, string remotePrincipal, string sourcePath) => sourcePath;
+
+    /// <summary>Source paths to subscribe from one remote principal.</summary>
+    IReadOnlyList<string> MountRequests(string localPrincipal, string remotePrincipal) => [];
 }

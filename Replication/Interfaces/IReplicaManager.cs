@@ -20,4 +20,10 @@ public interface IReplicaManager
     void Subscribe(string pathPattern);
 
     void Unsubscribe(string pathPattern);
+
+    /// <summary>
+    /// Move a replica that was registered under one id onto the id its payload carries.
+    /// Does not send a delete. Used when a mount stored the scene object under another key.
+    /// </summary>
+    void Retarget(string registeredId, string wireId) { }
 }
