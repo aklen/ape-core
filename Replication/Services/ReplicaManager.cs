@@ -169,10 +169,10 @@ public class ReplicaManager : IReplicaManager, ICoreService
                 replica.OwnerId = _networkManager.LocalPeerId;
                 _logger.LogInfo($"Registered LOCAL replica: {replica.Id} ({replica.GetType().Name}) - Owner: {replica.OwnerId}");
             }
-            else
-            {
-                _logger.LogInfo($"Registered REMOTE replica: {replica.Id} ({replica.GetType().Name}) - Owner: {replica.OwnerId}");
-            }
+            // else
+            // {
+            //     _logger.LogInfo($"Registered REMOTE replica: {replica.Id} ({replica.GetType().Name}) - Owner: {replica.OwnerId}");
+            // }
 
             // Inject EventManager dependency into replica
             replica.EventManager = _eventManager;
