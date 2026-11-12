@@ -12,7 +12,7 @@ namespace Ape.Core.Event.Services;
 /// Implements backpressure: drops events if a plugin's queue exceeds MAX_QUEUE_SIZE.
 /// Also implements ICoreService for direct registration in the DI container.
 /// </summary>
-public class EventManager : IEventManager, ICoreService
+public class EventManager : ILatestEventManager, ICoreService
 {
     public string ServiceId => "core-event-manager";
     public string Name => "Event Manager";
@@ -22,7 +22,25 @@ public class EventManager : IEventManager, ICoreService
     private readonly ConcurrentDictionary<Type, ConcurrentDictionary<string, Delegate>> _subscriptions = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<(IEvent, Delegate)>> _pluginQueues = new();
     private readonly ConcurrentDictionary<string, int> _queueSizes = new();
+    private readonly ConcurrentDictionary<Type, ConcurrentDictionary<string, LatestEventSubscription>> _latestSubscriptions = new();
     private ILogger? _logger;
+
+    public void SubscribeLatest<T>(string pluginId, Func<T, string> keySelector, Action<T> handler,
+        Action onOverflow, int maxPendingKeys = 4096) where T : IEvent
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxPendingKeys, 1);
+        ArgumentNullException.ThrowIfNull(keySelector);
+        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(onOverflow);
+        if (_subscriptions.TryGetValue(typeof(T), out var ordinary)) ordinary.TryRemove(pluginId, out _);
+        var subscribers = _latestSubscriptions.GetOrAdd(typeof(T), _ => new());
+        subscribers[pluginId] = new LatestEventSubscription(
+            evt => keySelector((T)evt), evt => handler((T)evt), onOverflow, maxPendingKeys);
+    }
+
+    public LatestEventQueueStatistics? GetLatestStatistics<T>(string pluginId) where T : IEvent =>
+        _latestSubscriptions.TryGetValue(typeof(T), out var subscribers) && subscribers.TryGetValue(pluginId, out var subscription)
+            ? subscription.Statistics : null;
 
     public void Register(IServiceCollection serviceCollection)
     {
@@ -45,6 +63,7 @@ public class EventManager : IEventManager, ICoreService
     public void Subscribe<T>(string pluginId, Action<T> handler) where T : IEvent
     {
         var eventType = typeof(T);
+        if (_latestSubscriptions.TryGetValue(eventType, out var latest)) latest.TryRemove(pluginId, out _);
 
         var handlers = _subscriptions.GetOrAdd(eventType, _ => new ConcurrentDictionary<string, Delegate>());
         handlers[pluginId] = handler;
@@ -57,6 +76,7 @@ public class EventManager : IEventManager, ICoreService
     public void Unsubscribe<T>(string pluginId) where T : IEvent
     {
         var eventType = typeof(T);
+        if (_latestSubscriptions.TryGetValue(eventType, out var latest)) latest.TryRemove(pluginId, out _);
 
         if (_subscriptions.TryGetValue(eventType, out var handlers))
         {
@@ -68,6 +88,8 @@ public class EventManager : IEventManager, ICoreService
     public void Publish(IEvent evt)
     {
         var eventType = evt.GetType();
+        if (_latestSubscriptions.TryGetValue(eventType, out var latest))
+            foreach (var subscription in latest.Values) subscription.Publish(evt);
 
         if (!_subscriptions.TryGetValue(eventType, out var handlers))
             return;
@@ -94,6 +116,10 @@ public class EventManager : IEventManager, ICoreService
 
     public void DrainEventsFor(string pluginId)
     {
+        foreach (var subscriptions in _latestSubscriptions.Values)
+            if (subscriptions.TryGetValue(pluginId, out var subscription))
+                subscription.Drain(ex => _logger?.LogError($"Error processing latest-state notification in plugin '{pluginId}'", ex));
+
         if (!_pluginQueues.TryGetValue(pluginId, out var queue))
             return;
 
