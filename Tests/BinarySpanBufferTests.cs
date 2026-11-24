@@ -6,16 +6,18 @@ public sealed class BinarySpanBufferTests
     public void Roundtrip_primitives_and_doubles()
     {
         var payload = new double[] { 1.5, -2.25, double.Epsilon };
-        var bytes = new byte[sizeof(int) + sizeof(long) + payload.Length * sizeof(double)];
+        var bytes = new byte[sizeof(int) + sizeof(long) + sizeof(ulong) + payload.Length * sizeof(double)];
         var writer = new Buffers.BinarySpanWriter(bytes);
         writer.WriteInt32(42);
         writer.WriteInt64(-99);
+        writer.WriteUInt64(ulong.MaxValue);
         writer.WriteDoubles(payload);
         Assert.Equal(bytes.Length, writer.Position);
 
         var reader = new Buffers.BinarySpanReader(bytes);
         Assert.Equal(42, reader.ReadInt32());
         Assert.Equal(-99L, reader.ReadInt64());
+        Assert.Equal(ulong.MaxValue, reader.ReadUInt64());
         var restored = new double[payload.Length];
         reader.ReadDoubles(restored);
         Assert.Equal(payload, restored);

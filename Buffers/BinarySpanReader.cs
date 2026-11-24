@@ -40,9 +40,17 @@ public ref struct BinarySpanReader
         return value;
     }
 
+    public ulong ReadUInt64()
+    {
+        EnsureRemaining(sizeof(ulong), nameof(ReadUInt64));
+        var value = BitConverter.ToUInt64(_buffer.Slice(_position, sizeof(ulong)));
+        _position += sizeof(ulong);
+        return value;
+    }
+
     public void ReadDoubles(Span<double> destination)
     {
-        var byteCount = destination.Length * sizeof(double);
+        var byteCount = BinarySnapshotMath.ByteCountForDoubles(destination.Length);
         EnsureRemaining(byteCount, nameof(ReadDoubles));
         _buffer.Slice(_position, byteCount).CopyTo(MemoryMarshal.AsBytes(destination));
         _position += byteCount;
@@ -50,6 +58,8 @@ public ref struct BinarySpanReader
 
     public ReadOnlySpan<byte> ReadSpan(int length)
     {
+        if (length < 0)
+            throw new ArgumentOutOfRangeException(nameof(length));
         EnsureRemaining(length, nameof(ReadSpan));
         var slice = _buffer.Slice(_position, length);
         _position += length;

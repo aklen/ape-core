@@ -40,9 +40,17 @@ public ref struct BinarySpanWriter
         _position += sizeof(long);
     }
 
+    public void WriteUInt64(ulong value)
+    {
+        EnsureRemaining(sizeof(ulong), nameof(WriteUInt64));
+        if (!BitConverter.TryWriteBytes(_buffer.Slice(_position), value))
+            throw new InvalidOperationException("Failed to write UInt64.");
+        _position += sizeof(ulong);
+    }
+
     public void WriteDoubles(ReadOnlySpan<double> values)
     {
-        var byteCount = values.Length * sizeof(double);
+        var byteCount = BinarySnapshotMath.ByteCountForDoubles(values.Length);
         EnsureRemaining(byteCount, nameof(WriteDoubles));
         MemoryMarshal.AsBytes(values).CopyTo(_buffer.Slice(_position, byteCount));
         _position += byteCount;
