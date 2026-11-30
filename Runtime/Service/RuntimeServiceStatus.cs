@@ -1,6 +1,6 @@
 namespace Ape.Core.Runtime.Service;
 
-/// <summary>One loaded Core or module service for the <c>runtime/services</c> projection.</summary>
+/// <summary>One loaded Core or module service for the <c>system/diagnostics/runtime/services</c> projection.</summary>
 public sealed class RuntimeServiceStatus
 {
     public required string ServiceId { get; init; }

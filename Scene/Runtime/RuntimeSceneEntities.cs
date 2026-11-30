@@ -74,7 +74,7 @@ public sealed partial class GraphRuntimeEntity : Entity
     }
 }
 
-/// <summary>Plugin lifecycle row under <c>runtime/plugins</c>.</summary>
+/// <summary>Plugin lifecycle row under <c>system/diagnostics/runtime/plugins</c>.</summary>
 [MessagePackObject(AllowPrivate = true)]
 public sealed partial class PluginRuntimeEntity : Entity
 {
@@ -154,7 +154,7 @@ public sealed partial class PluginRuntimeEntity : Entity
     }
 }
 
-/// <summary>Loaded service row under <c>runtime/services</c>.</summary>
+/// <summary>Loaded service row under <c>system/diagnostics/runtime/services</c>.</summary>
 [MessagePackObject(AllowPrivate = true)]
 public sealed partial class ServiceRuntimeEntity : Entity
 {

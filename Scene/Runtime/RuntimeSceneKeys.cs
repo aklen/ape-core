@@ -3,12 +3,16 @@ using System.Text;
 namespace Ape.Core.Scene.Runtime;
 
 /// <summary>
-/// Canonical ids and type ids for the local <c>runtime/</c> diagnostic scene.
+/// Canonical ids and type ids for Core diagnostics under <see cref="SystemDiagnosticsPrefix"/>.
 /// Entity dictionary keys are slash paths without a leading slash; node unique paths add it.
 /// </summary>
 public static class RuntimeSceneKeys
 {
-    public const string Root = "runtime";
+    /// <summary>Shared ops namespace with module diagnostics (e.g. network).</summary>
+    public const string SystemDiagnosticsPrefix = "system/diagnostics";
+
+    /// <summary>Core runtime introspection: graphs, plugins, services.</summary>
+    public const string Root = SystemDiagnosticsPrefix + "/runtime";
 
     public const string GraphTypeId = "ape.runtime.graph";
 

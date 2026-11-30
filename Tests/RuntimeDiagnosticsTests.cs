@@ -174,7 +174,7 @@ public sealed class RuntimeDiagnosticsTests
             var entity = Assert.IsType<GraphRuntimeEntity>(scene.GetEntity(key));
             Assert.Equal("Idle", entity.CurrentState);
             Assert.True(entity.DoNotReplicate);
-            Assert.Equal("/runtime/graphs/owner/demo", entity.UniquePath);
+            Assert.Equal(RuntimeSceneKeys.UniquePath(key), entity.UniquePath);
 
             var tree = JsonSerializer.Deserialize<GraphRuntimeDocument>(entity.TreeJson, GraphRuntimeDocument.JsonOptions);
             Assert.NotNull(tree);

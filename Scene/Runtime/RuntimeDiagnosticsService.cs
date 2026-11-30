@@ -10,7 +10,7 @@ namespace Ape.Core.Scene.Runtime;
 
 /// <summary>
 /// Core diagnostics: graph hub, runtime entity factories, and the late-frame scene publisher.
-/// Always loaded. The <c>runtime/</c> tree is local-only.
+/// Always loaded. The <see cref="RuntimeSceneKeys.Root"/> tree is local-only.
 /// </summary>
 public sealed class RuntimeDiagnosticsService : ICoreService, IPluginStatusSource, IServiceStatusSource
 {
