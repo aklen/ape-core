@@ -26,6 +26,7 @@ public class LogManager : ILogger, ICoreService
     public string Name => "Log Manager";
 
     private readonly ILogTransport _transport;
+    private readonly MemoryLogTransport _ring;
     private LogLevel _minLevel = LogLevel.Info;
 
     /// <summary>
@@ -34,18 +35,21 @@ public class LogManager : ILogger, ICoreService
     /// <param name="transportType">Transport type: "console", "none", "file", "console+file", etc.</param>
     public LogManager(string transportType = "console")
     {
-        _transport = transportType.ToLowerInvariant() switch
+        _ring = new MemoryLogTransport();
+        var inner = transportType.ToLowerInvariant() switch
         {
-            "none" => new NullLogTransport(),
+            "none" => (ILogTransport)_ring,
             "console" => new ConsoleLogTransport(),
             "file" => new FileLogTransport("logs/apecore.log"),
             "console+file" => new CompositeLogTransport(
                 new ConsoleLogTransport(),
                 new FileLogTransport("logs/apecore.log")
             ),
-            // Future transports: "syslog" => new SyslogTransport(),
             _ => throw new ArgumentException($"Unknown log transport type: {transportType}", nameof(transportType))
         };
+        _transport = inner is MemoryLogTransport
+            ? inner
+            : new CompositeLogTransport(inner, _ring);
     }
 
     // ========================================================================
@@ -55,6 +59,7 @@ public class LogManager : ILogger, ICoreService
     public void Register(IServiceCollection serviceCollection)
     {
         serviceCollection.AddSingleton<ILogger>(this);
+        serviceCollection.AddSingleton<ILogRing>(_ring);
     }
 
     public void Initialize(IServiceProvider services)
