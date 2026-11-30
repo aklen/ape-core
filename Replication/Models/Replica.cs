@@ -36,6 +36,10 @@ public abstract class Replica : IReplica
     
     [IgnoreMember]
     public bool IsLocal { get; set; } = true;
+
+    /// <inheritdoc />
+    [IgnoreMember]
+    public bool DoNotReplicate { get; set; }
     
     /// <summary>
     /// Owner peer ID for this replica. Identifies which peer owns this object.

@@ -191,8 +191,9 @@ public class ReplicaManager : IReplicaManager, ICoreService
             // Only broadcast if we own this replica. An Aether entity leaves on its own wire.
             bool weOwnThis = replica.OwnerId == _networkManager.LocalPeerId;
             Remember(replica.Id);
-            _applyJournal?.Register(replica.Id);
-            if (weOwnThis && !HandledByAether(replica) && replica is Replica tracked)
+            if (!replica.DoNotReplicate)
+                _applyJournal?.Register(replica.Id);
+            if (weOwnThis && !SkipPublication(replica) && replica is Replica tracked)
                 PushReplica(tracked, ReplicaPacketType.Create, onlyPeer: null);
         }
         else
@@ -215,7 +216,7 @@ public class ReplicaManager : IReplicaManager, ICoreService
 
             _outbound.ForgetReplica(replicaId);
 
-            if (HandledByAether(replica))
+            if (SkipPublication(replica))
                 return;
 
             var packet = ReplicaPacketBuilder.BuildDeletePacket(replicaId);
@@ -238,7 +239,7 @@ public class ReplicaManager : IReplicaManager, ICoreService
             var localPeerId = _networkManager.LocalPeerId;
             foreach (var replica in InRegistrationOrder().Where(r => r.OwnerId == localPeerId))
             {
-                if (HandledByAether(replica) || replica is not Replica tracked)
+                if (SkipPublication(replica) || replica is not Replica tracked)
                     continue;
 
                 try
@@ -286,7 +287,7 @@ public class ReplicaManager : IReplicaManager, ICoreService
         var count = 0;
         foreach (var replica in InRegistrationOrder())
         {
-            if (replica.OwnerId != localPeerId || HandledByAether(replica) || replica is not Replica tracked)
+            if (replica.OwnerId != localPeerId || SkipPublication(replica) || replica is not Replica tracked)
                 continue;
             PushReplica(tracked, imageType, onlyPeer);
             count++;
@@ -298,6 +299,9 @@ public class ReplicaManager : IReplicaManager, ICoreService
 
     private void PushReplica(Replica replica, ReplicaPacketType imageType, string? onlyPeer)
     {
+        if (replica.DoNotReplicate)
+            return;
+
         var recipients = RecipientList(replica.UniquePath);
         if (onlyPeer != null)
         {
@@ -563,7 +567,7 @@ public class ReplicaManager : IReplicaManager, ICoreService
         var localPeerId = _networkManager.LocalPeerId;
         foreach (var replica in InRegistrationOrder())
         {
-            if (replica.OwnerId != localPeerId || HandledByAether(replica) || replica is not Replica tracked)
+            if (replica.OwnerId != localPeerId || SkipPublication(replica) || replica is not Replica tracked)
                 continue;
             if (!RecipientList(tracked.UniquePath).Contains(peerId, StringComparer.Ordinal))
                 continue;
@@ -792,6 +796,9 @@ public class ReplicaManager : IReplicaManager, ICoreService
 
     private static bool HandledByAether(IReplica replica) =>
         replica is Replica handled && handled.IsHandledByAether;
+
+    private static bool SkipPublication(IReplica replica) =>
+        replica.DoNotReplicate || HandledByAether(replica);
 
     public void Unsubscribe(string pathPattern)
     {

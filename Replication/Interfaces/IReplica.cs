@@ -15,6 +15,12 @@ public interface IReplica
 
     bool IsLocal { get; set; }
 
+    /// <summary>
+    /// When true, Core keeps the replica in the local scene (events, MCP, RestApi)
+    /// but never publishes it on the replica wire.
+    /// </summary>
+    bool DoNotReplicate { get; }
+
     string OwnerId { get; set; }
 
     object SyncRoot { get; }
