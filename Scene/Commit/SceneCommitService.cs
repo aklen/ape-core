@@ -4,6 +4,7 @@ using Ape.Core.Determinism;
 using Ape.Core.Network;
 using Ape.Core.Replication;
 using Ape.Core.Scene;
+using Ape.Core.Scene.Runtime;
 using Ape.Core.Logging;
 using Ape.Core.Runtime.Service;
 using Microsoft.Extensions.DependencyInjection;
@@ -252,6 +253,7 @@ public sealed class SceneCommitService : ICoreService, IDeterministicHostTick, I
             _lastFailureReason = failedReason;
             _logger?.LogError(
                 $"[SceneCommitService] frame {frameId} failed (participant '{failedId}'); scene unchanged; input consumed");
+            NotifyProjections(snapshot, applied: false);
             AppendRecord(frameId, time, HostFrameStatus.Failed, failedId, failedReason);
             return false;
         }
@@ -272,6 +274,7 @@ public sealed class SceneCommitService : ICoreService, IDeterministicHostTick, I
                 _lastFailureParticipant = "*multi-writer*";
                 _lastFailureReason = string.Join("; ", conflicts);
                 _logger?.LogError($"[SceneCommitService] frame {frameId} discarded (strict multi-writer)");
+                NotifyProjections(snapshot, applied: false);
                 AppendRecord(frameId, time, HostFrameStatus.Discarded, _lastFailureParticipant, _lastFailureReason);
                 return false;
             }
@@ -288,12 +291,27 @@ public sealed class SceneCommitService : ICoreService, IDeterministicHostTick, I
             _halted = true;
             _logger?.LogError(
                 $"[SceneCommitService] frame {frameId} applicator failed; Scene may contain partial writes. Pipeline stopped.", ex);
+            NotifyProjections(snapshot, applied: false);
             AppendRecord(frameId, time, HostFrameStatus.Failed,
                 _lastFailureParticipant, _lastFailureReason, mayHavePartialSceneWrites: true);
             return false;
         }
+        NotifyProjections(snapshot, applied: true);
         AppendRecord(frameId, time, HostFrameStatus.Applied, null, null);
         return true;
+    }
+
+    private static void NotifyProjections(IDeterministicFrameParticipant[] snapshot, bool applied)
+    {
+        foreach (var participant in snapshot)
+        {
+            if (participant is not IDeferredSceneProjection projection)
+                continue;
+            if (applied)
+                projection.CommitPublished();
+            else
+                projection.AbandonPublished();
+        }
     }
 
     private void AppendRecord(
@@ -351,7 +369,8 @@ public sealed class SceneCommitService : ICoreService, IDeterministicHostTick, I
             foreach (var op in ops)
             {
                 SceneCommitApplicator.Apply(_scene, op, _logger);
-                _commitJournal?.Append(participantId, op);
+                if (!string.Equals(participantId, RuntimeScenePublisher.Id, StringComparison.Ordinal))
+                    _commitJournal?.Append(participantId, op);
             }
         }
 

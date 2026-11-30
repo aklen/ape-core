@@ -289,10 +289,7 @@ public class PluginManager
             ctx.CrashCount++;
 
             var uptime = DateTime.UtcNow - startTime;
-
-            _logger.LogError($"💥 [{ctx.Plugin.Name}] CRASHED after {uptime:hh\\:mm\\:ss}");
-            _logger.LogError($"   Error: {ex.GetType().Name}: {ex.Message}");
-            _logger.LogError($"   Stack trace:\n{ex.StackTrace}");
+            _logger.LogError($"💥 [{ctx.Plugin.Name}] CRASHED after {uptime:hh\\:mm\\:ss}", ex);
 
             // Auto-restart logic
             if (ctx.RestartEnabled && ctx.CrashCount <= ctx.MaxRestarts)

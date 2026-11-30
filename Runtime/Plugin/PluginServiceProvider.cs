@@ -27,6 +27,7 @@ public sealed class PluginServiceProvider : IServiceProvider
         typeof(ISceneRead),
         typeof(IFrameParticipantRegistry),
         typeof(ILogger),
+        typeof(ILogRing),
         typeof(IEventManager),
         typeof(IConfigManager),
         typeof(IModuleTable),

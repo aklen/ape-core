@@ -393,6 +393,9 @@ public class SceneManager : ISceneManager, ICoreService
         {
             replica.OwnerId = ownerId;
             replica.IsLocal = true;
+            if (replica.DoNotReplicate && replica is Replica tracked
+                && string.IsNullOrEmpty(tracked.UniquePath))
+                tracked.SetUniquePathInternal(dictionaryKey[0] == '/' ? dictionaryKey : "/" + dictionaryKey);
         }
 
         var projected = _aetherEntities.Contains(dictionaryKey);

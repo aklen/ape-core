@@ -16,6 +16,7 @@ using Ape.Core.Runtime.Plugin.Services;
 using Ape.Core.Runtime.Service;
 using Ape.Core.Scene;
 using Ape.Core.Scene.Commit;
+using Ape.Core.Scene.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Ape.Core;
@@ -163,6 +164,7 @@ public static class ApeSystem
         bootstrap.Add(new ReplicaManager());
         bootstrap.Add(new SceneManager());
         bootstrap.Add(new SceneCommitService());
+        bootstrap.Add(new RuntimeDiagnosticsService());
 
         var loadedServiceIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var s in bootstrap)
@@ -212,6 +214,8 @@ public static class ApeSystem
         tempLogger.LogInfo("✅ Service provider built");
         tempLogger.LogInfo($"  - Core: {bootstrap.Count(static s => s is ICoreService)}");
         tempLogger.LogInfo($"  - Pluggable: {bootstrap.Count(s => s is IPluggableService)}");
+
+        services.GetService<RuntimeDiagnosticsService>()?.BindServices(bootstrap);
 
         tempLogger.LogInfo("");
         tempLogger.LogInfo("Initializing services...");
@@ -309,6 +313,7 @@ public static class ApeSystem
 
         logger.LogInfo("");
         var pluginManager = new PluginManager(services, logger);
+        services.GetService<RuntimeDiagnosticsService>()?.BindPlugins(pluginManager);
         var pluginSpecs = moduleTable.MergePluginSpecs(coreConfig);
         if (pluginSpecs.Count > 0)
             pluginManager.LoadConfiguredPlugins(AppContext.BaseDirectory, pluginSpecs);

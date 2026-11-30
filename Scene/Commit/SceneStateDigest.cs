@@ -18,9 +18,18 @@ public static class SceneStateDigest
         ArgumentNullException.ThrowIfNull(scene);
         var entries = new List<Entry>();
         foreach (var node in scene.GetAllNodes())
+        {
+            if (node.DoNotReplicate)
+                continue;
             entries.Add(Describe("node", node, ""));
+        }
+
         foreach (var entity in scene.GetAllEntities())
+        {
+            if (entity.DoNotReplicate)
+                continue;
             entries.Add(Describe("entity", entity, entity.TypeId));
+        }
 
         var ordered = entries.OrderBy(e => e.Kind, StringComparer.Ordinal)
             .ThenBy(e => e.TypeName, StringComparer.Ordinal)
