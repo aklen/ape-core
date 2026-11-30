@@ -5,6 +5,12 @@ public sealed class PlanRuntime
 {
     private ulong _enabledMask;
 
+    /// <summary>
+    /// Scene owner for the <c>/runtime/graphs</c> projection.
+    /// Prefer a participant or service id. Empty means ephemeral: InitRuntime will not attach.
+    /// </summary>
+    public string OwnerId { get; set; } = "";
+
     public string CurrentState { get; set; } = "";
 
     public Queue<string> Events { get; } = new();

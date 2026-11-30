@@ -73,7 +73,31 @@ public sealed partial class FrozenPlan<TScratch>
         };
     }
 
-    public void InitRuntime(ref PlanRuntime rt) => ApplyState(_hsm.InitialState, ref rt);
+    public void InitRuntime(ref PlanRuntime rt)
+    {
+        ApplyState(_hsm.InitialState, ref rt);
+        // Ephemeral ticks (forecast, per-payload ingest) leave OwnerId empty and stay off the runtime scene.
+        if (!string.IsNullOrWhiteSpace(rt.OwnerId))
+            GraphRuntimeHub.Current?.Attach(this, rt);
+    }
+
+    /// <summary>Live HSM + stage mask for the runtime scene projection.</summary>
+    public GraphRuntimeSnapshot Capture(PlanRuntime runtime, string ownerId)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        var stages = new GraphStageSnapshot[StageOrder.Count];
+        for (var i = 0; i < StageOrder.Count; i++)
+            stages[i] = new GraphStageSnapshot(StageOrder[i], runtime.IsStageEnabled(i));
+
+        var pending = runtime.Events.Count == 0 ? Array.Empty<string>() : runtime.Events.ToArray();
+        return new GraphRuntimeSnapshot(
+            ownerId,
+            Name,
+            runtime.CurrentState ?? "",
+            HsmStates,
+            pending,
+            stages);
+    }
 
     /// <summary>
     /// One host frame: drain the event queue as control microsteps (each event replaces the mask),
